@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 var errToy = errors.New("toy")
@@ -138,6 +139,25 @@ func TestDialectReject(t *testing.T) {
 	}
 	if err := (Engine{Dialect: &Dialect{Reject: LooseExpressions}}).Check("{% if a == 1 and b or c contains 'x' | default: true %}{% endif %}{{ a | upcase }}{% assign x = a %}{% echo a %}"); err != nil {
 		t.Errorf("cond's grammar and lone operands: %v", err)
+	}
+}
+
+func TestDialectZoneOffset(t *testing.T) {
+	var asked []string
+	e := Engine{Dialect: &Dialect{ZoneOffset: func(name string, at time.Time) (int, bool) {
+		asked = append(asked, name)
+		return 90 * 60, name == "Pinned/Zone" && at.Equal(time.Unix(0, 0))
+	}}}
+	if out, err := e.Render("{{ 0 | date: '%H:%M %Z', 'Pinned/Zone' }}", nil, false); err != nil || out != "01:30 Pinned/Zone" {
+		t.Errorf("pinned zone = %q, %v", out, err)
+	}
+	for _, tpl := range []string{"{{ 0 | date: '%H', 'America/New_York' }}", "{{ 1 | date: '%H', 'Pinned/Zone' }}", "{{ 0 | date: '%H', 'Local' }}"} {
+		if _, err := e.Render(tpl, nil, false); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("%s = %v", tpl, err)
+		}
+	}
+	if !reflect.DeepEqual(asked, []string{"Pinned/Zone", "America/New_York", "Pinned/Zone"}) {
+		t.Errorf("ZoneOffset asked for %q", asked)
 	}
 }
 
