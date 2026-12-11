@@ -37,7 +37,7 @@ func (r *renderer) dateFilter(v val, args []val, at int) val {
 	}
 	z := zone{}
 	if len(args) > 1 && !isNil(args[1]) {
-		z = tzArg(args[1], ms, at)
+		z = r.tzArg(args[1], ms, at)
 	}
 	var buf [64]byte
 	out := strftime(buf[:0], ms, z, format, r.limits.Memory-r.spent, at)
@@ -169,12 +169,12 @@ type zone struct {
 	fixed bool
 }
 
-func tzArg(v val, ms int64, at int) zone {
+func (r *renderer) tzArg(v val, ms int64, at int) zone {
 	if s, ok := v.str(); ok {
 		if !ianaName(s) {
 			bail(at, "date-timezone-name", "date timezone %q", s)
 		}
-		loc, ok := Location(s)
+		loc, ok := r.location(s)
 		if !ok {
 			bail(at, "date-timezone-unknown", "date timezone %q", s) // Intl may still know it; liquidjs throws if not
 		}
@@ -189,6 +189,13 @@ func tzArg(v val, ms int64, at int) zone {
 		bail(at, "date-timezone-argument", "date timezone argument %v", v.any())
 	}
 	return zone{east: -int(f), fixed: true} // minutes west, as in getTimezoneOffset
+}
+
+func (r *renderer) location(name string) (*time.Location, bool) {
+	if r.dialect != nil && r.dialect.Zones != nil {
+		return r.dialect.Zones(name)
+	}
+	return Location(name)
 }
 
 // Location is the IANA zone name as the date filter loads it, or false where Go can't

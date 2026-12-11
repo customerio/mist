@@ -3,6 +3,7 @@ package mist
 import (
 	"encoding/json"
 	"math"
+	"time"
 )
 
 // Dialect changes how values print and compare, and which constructs mist accepts,
@@ -69,6 +70,10 @@ type Dialect struct {
 	// RubyForElse renders a for's else when the collection is empty after offset and
 	// limit, as Ruby Liquid does; liquidjs tests it before them.
 	RubyForElse bool
+
+	// Zones loads the date filter's IANA zones in place of Location, so an engine can
+	// pin them to its target's zone data. False bails. mist doesn't cache its results.
+	Zones func(name string) (*time.Location, bool)
 }
 
 // Constructs is a set of template constructs a Dialect can reject.
