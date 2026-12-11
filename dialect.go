@@ -71,9 +71,10 @@ type Dialect struct {
 	// limit, as Ruby Liquid does; liquidjs tests it before them.
 	RubyForElse bool
 
-	// Zones loads the date filter's IANA zones in place of Location, so an engine can
-	// pin them to its target's zone data. False bails. mist doesn't cache its results.
-	Zones func(name string) (*time.Location, bool)
+	// ZoneOffset is the date filter's offset east of UTC, in seconds, for an IANA zone
+	// name at t, in place of Location's, so an engine can pin zones to its target's
+	// tz data. False bails.
+	ZoneOffset func(name string, t time.Time) (int, bool)
 }
 
 // Constructs is a set of template constructs a Dialect can reject.

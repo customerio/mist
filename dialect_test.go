@@ -142,23 +142,22 @@ func TestDialectReject(t *testing.T) {
 	}
 }
 
-func TestDialectZones(t *testing.T) {
+func TestDialectZoneOffset(t *testing.T) {
 	var asked []string
-	e := Engine{Dialect: &Dialect{Zones: func(name string) (*time.Location, bool) {
+	e := Engine{Dialect: &Dialect{ZoneOffset: func(name string, at time.Time) (int, bool) {
 		asked = append(asked, name)
-		return time.FixedZone("", 90*60), name == "Pinned/Zone"
+		return 90 * 60, name == "Pinned/Zone" && at.Equal(time.Unix(0, 0))
 	}}}
 	if out, err := e.Render("{{ 0 | date: '%H:%M %Z', 'Pinned/Zone' }}", nil, false); err != nil || out != "01:30 Pinned/Zone" {
 		t.Errorf("pinned zone = %q, %v", out, err)
 	}
-	if _, err := e.Render("{{ 0 | date: '%H', 'America/New_York' }}", nil, false); !errors.Is(err, ErrUnsupported) {
-		t.Errorf("zone Zones refuses = %v", err)
+	for _, tpl := range []string{"{{ 0 | date: '%H', 'America/New_York' }}", "{{ 1 | date: '%H', 'Pinned/Zone' }}", "{{ 0 | date: '%H', 'Local' }}"} {
+		if _, err := e.Render(tpl, nil, false); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("%s = %v", tpl, err)
+		}
 	}
-	if _, err := e.Render("{{ 0 | date: '%H', 'Local' }}", nil, false); !errors.Is(err, ErrUnsupported) {
-		t.Errorf("Local = %v", err)
-	}
-	if !reflect.DeepEqual(asked, []string{"Pinned/Zone", "America/New_York"}) {
-		t.Errorf("Zones asked for %q", asked)
+	if !reflect.DeepEqual(asked, []string{"Pinned/Zone", "America/New_York", "Pinned/Zone"}) {
+		t.Errorf("ZoneOffset asked for %q", asked)
 	}
 }
 
