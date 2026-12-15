@@ -395,7 +395,7 @@ func (r *renderer) rubyGlued(eval, lenient, glue bool) (v val, ok bool) {
 			i++
 		}
 	}
-	if len(parts) == 0 || !isIdentStart(parts[0].k.s[0]) {
+	if lead := strings.TrimLeft(f, "{"); len(parts) == 0 || lead == "" || !isIdentStart(lead[0]) {
 		bail(at, "dialect-ruby-fragment", "an operand Ruby reads differently")
 	}
 	name := parts[0].k.s
