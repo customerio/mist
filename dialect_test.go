@@ -636,7 +636,6 @@ func TestDialectRubyNested(t *testing.T) {
 		{cond(`'x'{{a.b}} == a.b`), false, "dialect-ruby-fragment"},
 		{`{% if a.b == "y" %}A{% elsif a.b == "x"}B{% else %}C{% endif %}`, false, "dialect-ruby-fragment"},
 		{cond("{{a.l[-1]}}"), false, "dialect-ruby-fragment"},
-		{cond("{{k[c]}}"), false, "dialect-ruby-fragment"},
 		{cond(`{{k["k]"]}}`), false, "dialect-ruby-fragment"},
 		{cond(`{{["a"]}}`), false, "dialect-ruby-fragment"},
 		{cond("{{a.l(1)}}"), false, "dialect-ruby-fragment"},
@@ -678,6 +677,55 @@ func TestDialectRawStrings(t *testing.T) {
 }
 
 // Outputs are render's legacy (Ruby Liquid 2.5 emulation) engine's.
+// Outputs are render's legacy engine's.
+func TestDialectRubyNestedSubscript(t *testing.T) {
+	e := Engine{Dialect: &Dialect{RubyLax: true, StrictAssign: true}}
+	data := map[string]any{
+		"a":   map[string]any{"x": map[string]any{"e": "E", "f": map[string]any{"g": "G"}, "e-f": "F", "n": nil, "l": []any{1, 2}}},
+		"arr": []any{map[string]any{"e": "E0"}, map[string]any{"e": "E1"}, map[string]any{"e": "E2"}},
+		"c":   map[string]any{"d": "x"}, "i": 1, "xs": []any{1, 2}, "h": map[string]any{"k": 1}, "z": nil,
+	}
+	for _, c := range []struct {
+		tpl    string
+		strict bool
+		want   string
+	}{
+		{`[{{a[c.d]e}}]|[{{arr[i]e}}]|[{{arr[xs.size]e}}]|[{{a[c.d]f.g}}]|[{{a[c.d]f["g"]}}]|[{{a[c.d]e-f}}]|[{{ a[c.d]e | downcase }}]|[{{a[c.d]n}}]`, true, "[E]|[E1]|[E2]|[G]|[G]|[F]|[e]|[]"},
+		{"[{{a[q]e}}]|[{{a[z]e}}]|[{{a[h]e}}]|[{{a[c.q]e}}]", false, "[]|[]|[]|[]"},
+		{"{% if a[c.d]e == 'E' %}Y{% else %}N{% endif %}|{% if a[q.d]e %}Y{% else %}N{% endif %}|{% if {{a[c.d]e}} %}Y{% else %}N{% endif %}", true, "Y|N|Y"},
+		{"{% assign k = 'x' %}[{{a[k]e}}]|{% for i in (1..1) %}[{{arr[i]e}}]{% endfor %}", true, "[E]|[E1]"},
+		{"{% case a[c.d]e %}{% when 'E' %}W{% endcase %}|{% for v in a[c.d]l %}{{v}}{% endfor %}", true, "W|12"},
+	} {
+		if out, err := e.Render(c.tpl, data, c.strict); err != nil || out != c.want {
+			t.Errorf("%s (strict %v): got %q, %v; want %q", c.tpl, c.strict, out, err, c.want)
+		}
+	}
+	for _, c := range []struct {
+		tpl    string
+		strict bool
+		code   string
+	}{
+		{"{{a[q]e}}", true, "dialect-ruby-fragment-undefined"}, // render names q
+		{"{{a[z]e}}", true, "dialect-ruby-fragment-undefined"},
+		{"{{a[nil]e}}", false, "dialect-ruby-fragment"}, // render reads nil as a variable
+		{"{% for v in xs %}{{a[forloop.index]e}}{% endfor %}", false, "dialect-ruby-fragment"},
+		{"{{a[c.d?]e}}", false, "dialect-ruby-fragment"},
+		{"{{a[c..d]e}}", false, "dialect-ruby-fragment"},
+		{"{{a[]e}}|{{a[.c]e}}", false, "dialect-ruby-fragment"},
+		{`{{a["x]e"]}}`, true, "undefined"},
+	} {
+		_, err := e.Render(c.tpl, data, c.strict)
+		var me *Error
+		if !errors.As(err, &me) || me.Code != c.code {
+			t.Errorf("%s (strict %v): got %v; want %s", c.tpl, c.strict, err, c.code)
+		}
+	}
+	reads, all, err := e.Reads("{{a[c.d]e}}{{arr[i]e}}")
+	if want := map[string][]string{"a": nil, "c": {"d"}, "arr": nil, "i": nil}; err != nil || all || !reflect.DeepEqual(reads, want) {
+		t.Errorf("Reads: got %v, %v; want %v", reads, err, want)
+	}
+}
+
 func TestDialectRubyForElse(t *testing.T) {
 	e := Engine{Dialect: &Dialect{RubyForElse: true}}
 	data := map[string]any{"xs": []any{1, 2, 3}, "em": []any{}, "n": nil, "i": 3, "z": 0}

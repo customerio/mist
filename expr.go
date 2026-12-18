@@ -353,8 +353,8 @@ func (r *renderer) laxExpr(eval, lenient bool) val {
 
 // rubyGlued reads a glued operand at r.p (`a==1`, `a:b`, `{{a.b}}`) as Ruby's
 // Context#variable does: its [\w-]+\?? runs are a lookup, the first a variable and the
-// rest keys, or size, first or last. A fragment holding a brace also reads its ["k"] and
-// [0] subscripts, and needs no glue. ok is false, consuming nothing, for any other operand.
+// rest keys, or size, first or last. Its ["k"], [0] and [c.d] subscripts are indexes, and
+// one holding a brace needs no glue. ok is false, consuming nothing, for any other operand.
 func (r *renderer) rubyGlued(eval, lenient, glue bool) (v val, ok bool) {
 	start, s := r.p, r.src[r.p:]
 	end := rubyFragmentEnd(s)
@@ -378,7 +378,13 @@ func (r *renderer) rubyGlued(eval, lenient, glue bool) (v val, ok bool) {
 			if j < 0 || len(parts) == 0 {
 				bail(at, "dialect-ruby-fragment", "an operand Ruby reads differently")
 			}
-			parts = append(parts, rubySubscript(f[i+1:i+j], at))
+			p := rubySubscript(f[i+1:i+j], at)
+			if q := p.path; len(q) == 1 {
+				r.read(q[0], "", true)
+			} else if q != nil {
+				r.read(q[0], q[1], q[1] == "size")
+			}
+			parts = append(parts, p)
 			i += j + 1
 		case rubyWord(c):
 			j := i + 1
@@ -389,7 +395,7 @@ func (r *renderer) rubyGlued(eval, lenient, glue bool) (v val, ok bool) {
 				j++
 			}
 			k := f[i:j]
-			parts = append(parts, rubyPart{val{s: k, lit: litStr}, magic(k)})
+			parts = append(parts, rubyPart{k: val{s: k, lit: litStr}, dot: magic(k)})
 			i = j
 		default:
 			i++
@@ -416,7 +422,11 @@ func (r *renderer) rubyGlued(eval, lenient, glue bool) (v val, ok bool) {
 	x := r.root(name, start)
 	falsy := x == nil || x == false
 	for i, p := range parts[1:] {
-		x = segment(x, p.k, at, true, falsy, i, p.dot)
+		k := p.k
+		if p.path != nil {
+			k = r.rubyKey(p.path, start, at, lenient)
+		}
+		x = segment(x, k, at, true, falsy, i, p.dot)
 	}
 	if r.strict && x == (Undefined{}) {
 		if !lenient {
@@ -427,22 +437,59 @@ func (r *renderer) rubyGlued(eval, lenient, glue bool) (v val, ok bool) {
 	return val{x: x}, true
 }
 
-// rubyPart is one key of a glued operand's lookup; dot marks a size, first or last run.
+// rubyPart is one key of a glued operand's lookup; dot marks a size, first or last run,
+// and path a [c.d] subscript's variable.
 type rubyPart struct {
-	k   val
-	dot bool
+	k    val
+	dot  bool
+	path []string
 }
 
-// rubySubscript is a glued operand's [k], for a quoted k or a non-negative integer.
+// rubySubscript is a glued operand's [k], for a quoted k, a non-negative integer or a
+// dotted path to a variable.
 func rubySubscript(k string, at int) rubyPart {
 	if len(k) >= 2 && (k[0] == '"' || k[0] == '\'') && k[len(k)-1] == k[0] && !strings.ContainsAny(k[1:len(k)-1], "[\"'") {
-		return rubyPart{val{s: k[1 : len(k)-1], lit: litStr}, false}
+		return rubyPart{k: val{s: k[1 : len(k)-1], lit: litStr}}
+	}
+	if path := strings.Split(k, "."); rubyPath(path) {
+		return rubyPart{path: path}
 	}
 	if k == "" || len(k) > 9 || strings.Trim(k, "0123456789") != "" {
 		bail(at, "dialect-ruby-fragment", "an operand Ruby reads differently")
 	}
 	n, _ := strconv.Atoi(k)
-	return rubyPart{val{x: boxInt(n)}, false}
+	return rubyPart{k: val{x: boxInt(n)}}
+}
+
+// rubyPath reports a subscript mist looks up as a variable: word runs joined by single
+// dots, led by a name other than forloop or a keyword, which render reads as a variable.
+func rubyPath(path []string) bool {
+	if path[0] == "" || !isIdentStart(path[0][0]) || slices.Contains([]string{"nil", "null", "true", "false", "empty", "blank", "forloop"}, path[0]) {
+		return false
+	}
+	for _, k := range path {
+		if k == "" || strings.IndexFunc(k, func(c rune) bool { return c >= utf8.RuneSelf || !rubyWord(byte(c)) }) >= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// rubyKey is a [c.d] subscript's value. An undefined one is nil, as in Ruby, except that
+// under strict, outside a condition, it bails rather than name the miss.
+func (r *renderer) rubyKey(path []string, start, at int, lenient bool) val {
+	x := r.root(path[0], start)
+	falsy := x == nil || x == false
+	for i, k := range path[1:] {
+		x = segment(x, val{s: k, lit: litStr}, at, true, falsy, i, magic(k))
+	}
+	if x == (Undefined{}) {
+		if r.strict && !lenient {
+			bail(at, "dialect-ruby-fragment-undefined", "an undefined variable through a glued operand, under strict")
+		}
+		x = nil
+	}
+	return val{x: x}
 }
 
 // rubyFragmentEnd is the length of the Ruby QuotedFragment s starts with, or -1 where
@@ -468,8 +515,9 @@ func rubyWord(c byte) bool {
 }
 
 // glued reports a word-led fragment that isn't a plain dotted path. One holding a
-// bracket, paren, backslash or non-ASCII byte is left to expr, which reads a bracket
-// path and bails on the rest.
+// bracket is glued only where a word follows a ], as in a[b]c. One holding a paren,
+// backslash or non-ASCII byte, or any other bracket, is left to expr, which reads a
+// bracket path and bails on the rest.
 func glued(f string) bool {
 	if f == "" || !isIdentStart(f[0]) {
 		return false
@@ -477,7 +525,8 @@ func glued(f string) bool {
 	g := false
 	for i := 1; i < len(f); i++ {
 		switch c := f[i]; {
-		case c >= utf8.RuneSelf || strings.IndexByte("[](){}\\", c) >= 0:
+		case c == '[' || c == ']':
+		case c >= utf8.RuneSelf || strings.IndexByte("(){}\\", c) >= 0:
 			return false
 		case c == '.':
 			g = g || i == len(f)-1 || f[i+1] == '.'
@@ -485,7 +534,23 @@ func glued(f string) bool {
 			g = true
 		}
 	}
+	if strings.ContainsAny(f, "[]") {
+		return wordAfterBracket(f)
+	}
 	return g
+}
+
+// wordAfterBracket reports a ] outside quotes followed by a word character.
+func wordAfterBracket(f string) bool {
+	for i := 0; i < len(f)-1; i++ {
+		switch c := f[i]; {
+		case c == '"' || c == '\'':
+			i += strings.IndexByte(f[i+1:], c) + 1 // rubyFragmentEnd closed it
+		case c == ']' && rubyWord(f[i+1]):
+			return true
+		}
+	}
+	return false
 }
 
 // unquotedBlank reports a blank in s outside quotes, where a Ruby QuotedFragment ends.
