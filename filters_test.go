@@ -300,6 +300,41 @@ func TestFilterUndefined(t *testing.T) {
 	}
 }
 
+func TestFilterStrictUndefinedFirst(t *testing.T) {
+	throws := func(Filter) (any, error) { return nil, errors.New("throws") }
+	e := Engine{Filters: map[string]FilterFunc{"throws": throws}}
+	for tpl, path := range map[string]string{
+		"{{ a.b | throws: 1 }}":                 "a.b",
+		"{{ 1 | throws: a.b }}":                 "a.b",
+		"{{ a | default: 1 | throws: a.b }}":    "a.b",
+		"{{ 'x' | append: a.b | throws: c }}":   "a.b",
+		"{% assign x = 1 | throws: m %}{{ x }}": "m",
+	} {
+		_, err := e.Render(tpl, map[string]any{"a": map[string]any{}}, true)
+		var me *Error
+		if !errors.As(err, &me) || !errors.Is(me.Kind, ErrUndefined) || strings.Join(me.Path, ".") != path {
+			t.Errorf("%s: got %v; want ErrUndefined naming %s", tpl, err, path)
+		}
+	}
+	e.Filters["plus"] = throws
+	for tpl, want := range map[string][2]int{ // liquidjs's line and col
+		"{{ a.b | plus: 1 }}":                   {1, 4},
+		"{{ 1 | plus: a.b }}":                   {1, 14},
+		"\n  {{ 'x' | append: a.b | plus: c }}": {2, 20},
+	} {
+		_, err := e.Render(tpl, map[string]any{"a": map[string]any{}}, true)
+		var me *Error
+		if !errors.As(err, &me) || [2]int{me.Line, me.Col} != want {
+			t.Errorf("%q: got %v; want ErrUndefined at %v", tpl, err, want)
+		}
+	}
+	for _, tpl := range []string{"{{ a | default: 1 | throws }}", "{% assign x = a | throws %}"} {
+		if _, err := e.Render(tpl, nil, true); err == nil || errors.Is(err, ErrUndefined) {
+			t.Errorf("%s: got %v; want the filter's error, the input being lenient", tpl, err)
+		}
+	}
+}
+
 func TestFilterNow(t *testing.T) {
 	at := time.UnixMilli(1700000000123)
 	clock := func(f Filter) (any, error) { return f.Now().UnixMilli(), nil }
