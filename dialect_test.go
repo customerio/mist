@@ -726,6 +726,54 @@ func TestDialectRubyNestedSubscript(t *testing.T) {
 	}
 }
 
+func TestDialectRubyEntityOperand(t *testing.T) {
+	e := Engine{Dialect: &Dialect{RubyLax: true, StrictAssign: true}}
+	q := map[string]any{"u": "a?b", "quot": map[string]any{"quot": "?", "x": map[string]any{"quot": "?"}}}
+	none := map[string]any{"u": "a?b"}
+	cond := func(op string) string { return "{% if u contains " + op + " %}Y{% else %}N{% endif %}" }
+	for _, c := range []struct {
+		tpl  string
+		data map[string]any
+		want string
+	}{
+		{cond("&quot;?&quot;") + cond("&quot;x&quot;") + cond("&&quot;x&quot;") + cond("&quot;?&quot;,") + cond("&QUOT;?&QUOT;") + cond("&amp;"), q, "YYYYNN"},
+		{cond("&quot;?&quot;") + cond("&quot;x?&quot;"), none, "NN"},
+		{"{% if &quot;?&quot; == u %}Y{% else %}N{% endif %}{% if u == &quot;&quot; %}Y{% else %}N{% endif %}", q, "NN"},
+		{"[{{ &quot;?&quot; }}][{{ &quot;x&quot; }}][{{ &quot;?&quot;}} }}]", q, "[?][?][? }}]"},
+	} {
+		for _, strict := range []bool{false, true} {
+			if out, err := e.Render(c.tpl, c.data, strict); err != nil || out != c.want {
+				t.Errorf("%s (strict %v): got %q, %v; want %q", c.tpl, strict, out, err, c.want)
+			}
+		}
+	}
+	if out, err := e.Render("[{{ &quot;x?&quot; }}][{{ &amp; }}]", q, false); err != nil || out != "[][]" {
+		t.Errorf("lax miss: got %q, %v", out, err)
+	}
+	for _, c := range []struct {
+		tpl    string
+		strict bool
+		code   string
+	}{
+		{"{{ &quot;x?&quot; }}", true, "dialect-ruby-fragment-undefined"},
+		{cond("&#39;?&#39;"), false, "dialect-ruby-fragment"}, // render names 39
+		{cond("&-x;") + cond("&1x;"), false, "dialect-ruby-fragment"},
+		{cond("&quot;[0]&quot;"), false, "dialect-ruby-fragment"},
+		{"{{ &{{u}} }}", false, "dialect-ruby-fragment"},
+		{"{% assign z = &quot;?&quot; %}", false, "dialect-ruby-fragment"},
+	} {
+		_, err := e.Render(c.tpl, q, c.strict)
+		var me *Error
+		if !errors.As(err, &me) || me.Code != c.code {
+			t.Errorf("%s (strict %v): got %v; want %s", c.tpl, c.strict, err, c.code)
+		}
+	}
+	reads, all, err := e.Reads(cond("&quot;x&quot;"))
+	if want := map[string][]string{"u": nil, "quot": {"x"}}; err != nil || all || !reflect.DeepEqual(reads, want) {
+		t.Errorf("Reads: got %v, %v; want %v", reads, err, want)
+	}
+}
+
 func TestDialectRubyForElse(t *testing.T) {
 	e := Engine{Dialect: &Dialect{RubyForElse: true}}
 	data := map[string]any{"xs": []any{1, 2, 3}, "em": []any{}, "n": nil, "i": 3, "z": 0}

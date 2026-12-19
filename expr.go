@@ -351,9 +351,9 @@ func (r *renderer) laxExpr(eval, lenient bool) val {
 	return r.expr(eval, lenient)
 }
 
-// rubyGlued reads a glued operand at r.p (`a==1`, `a:b`, `{{a.b}}`) as Ruby's
-// Context#variable does: its [\w-]+\?? runs are a lookup, the first a variable and the
-// rest keys, or size, first or last. Its ["k"], [0] and [c.d] subscripts are indexes, and
+// rubyGlued reads a glued operand at r.p (`a==1`, `a:b`, `{{a.b}}`, `&quot;x&quot;`) as
+// Ruby's Context#variable does: its [\w-]+\?? runs are a lookup, the first a variable and
+// the rest keys, or size, first or last. Its ["k"], [0] and [c.d] subscripts are indexes, and
 // one holding a brace needs no glue. ok is false, consuming nothing, for any other operand.
 func (r *renderer) rubyGlued(eval, lenient, glue bool) (v val, ok bool) {
 	start, s := r.p, r.src[r.p:]
@@ -401,7 +401,11 @@ func (r *renderer) rubyGlued(eval, lenient, glue bool) (v val, ok bool) {
 			i++
 		}
 	}
-	if lead := strings.TrimLeft(f, "{"); len(parts) == 0 || lead == "" || !isIdentStart(lead[0]) {
+	lead := strings.TrimLeft(f, "{")
+	if lead == f {
+		lead = strings.TrimLeft(f, "&")
+	}
+	if len(parts) == 0 || lead == "" || !isIdentStart(lead[0]) {
 		bail(at, "dialect-ruby-fragment", "an operand Ruby reads differently")
 	}
 	name := parts[0].k.s
@@ -514,15 +518,16 @@ func rubyWord(c byte) bool {
 	return c == '_' || c == '-' || isDigit(c) || c|0x20 >= 'a' && c|0x20 <= 'z'
 }
 
-// glued reports a word-led fragment that isn't a plain dotted path. One holding a
-// bracket is glued only where a word follows a ], as in a[b]c. One holding a paren,
-// backslash or non-ASCII byte, or any other bracket, is left to expr, which reads a
-// bracket path and bails on the rest.
+// glued reports a word-led fragment that isn't a plain dotted path, or one led by &
+// and a word, as an HTML entity is (&quot;x&quot;). One holding a bracket is glued
+// only where a word follows a ], as in a[b]c. One holding a paren, backslash or
+// non-ASCII byte, or any other bracket, is left to expr, which reads a bracket path and
+// bails on the rest.
 func glued(f string) bool {
-	if f == "" || !isIdentStart(f[0]) {
+	if lead := strings.TrimLeft(f, "&"); lead == "" || !isIdentStart(lead[0]) {
 		return false
 	}
-	g := false
+	g := f[0] == '&'
 	for i := 1; i < len(f); i++ {
 		switch c := f[i]; {
 		case c == '[' || c == ']':
