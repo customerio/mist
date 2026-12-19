@@ -312,7 +312,7 @@ func TestFilterStrictUndefinedFirst(t *testing.T) {
 	} {
 		_, err := e.Render(tpl, map[string]any{"a": map[string]any{}}, true)
 		var me *Error
-		if !errors.As(err, &me) || me.Kind != ErrUndefined || strings.Join(me.Path, ".") != path {
+		if !errors.As(err, &me) || !errors.Is(me.Kind, ErrUndefined) || strings.Join(me.Path, ".") != path {
 			t.Errorf("%s: got %v; want ErrUndefined naming %s", tpl, err, path)
 		}
 	}
