@@ -42,6 +42,11 @@ func (r *renderer) end() {
 	if r.p < len(r.src) {
 		bail(r.pos(), "unexpected-token", "unexpected %q", r.src[r.p:])
 	}
+	r.raiseUndef()
+}
+
+// raiseUndef fails on a pending strict undefined variable.
+func (r *renderer) raiseUndef() {
 	if r.undef.set {
 		panic(bailout{&Error{Kind: ErrUndefined, Code: "undefined", Pos: r.undef.pos, Msg: r.undef.path, Path: r.undef.names()}})
 	}
