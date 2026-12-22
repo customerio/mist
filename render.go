@@ -64,6 +64,7 @@ type renderer struct {
 	check        bool                // parse every branch, evaluate nothing
 	reads        map[string][]string // Engine.Reads's result, recorded while check is set
 	readsAll     bool                // a custom tag can read any variable
+	paths        [][]string          // Engine.ReadPaths's result, recorded while check is set
 	undef        pendingUndef        // strict undefined, raised once the current tag parses cleanly
 	stack        [inlineDepth]frame
 	deep         []frame // frames from inlineDepth on
@@ -594,6 +595,7 @@ func (r *renderer) tag(b, e, next int, lt, rt bool) (int, bool) {
 			bail(b, "counter-syntax", "expected: %s <ident>", name)
 		}
 		r.read(v, "", true)
+		r.readPath(strVal(v))
 		if live {
 			r.counter(v, name == "increment")
 		}

@@ -384,6 +384,13 @@ func (r *renderer) rubyGlued(eval, lenient, glue bool) (v val, ok bool) {
 			} else if q != nil {
 				r.read(q[0], q[1], q[1] == "size")
 			}
+			if r.paths != nil && p.path != nil {
+				keys := make([]val, len(p.path))
+				for i, k := range p.path {
+					keys[i] = strVal(k)
+				}
+				r.readPath(keys...)
+			}
 			parts = append(parts, p)
 			i += j + 1
 		case rubyWord(c):
@@ -415,6 +422,13 @@ func (r *renderer) rubyGlued(eval, lenient, glue bool) (v val, ok bool) {
 	} else {
 		k := parts[1].k
 		r.read(name, k.s, k.lit != litStr || k.s == "size")
+	}
+	if r.paths != nil {
+		keys := make([]val, len(parts))
+		for i, p := range parts {
+			keys[i] = p.k
+		}
+		r.readPath(keys...)
 	}
 	if !eval {
 		return val{}, true
@@ -934,9 +948,9 @@ func (r *renderer) path(eval, lenient bool) any {
 	earlier := r.afterUndef // an earlier operand's undefined
 	r.afterUndef = false
 	name := r.ident()
-	var kb [8]val // the keys so far, for ErrUndefined's Path
+	var kb [8]val // the keys so far, for ErrUndefined's Path and ReadPaths
 	keys := kb[:0]
-	track := eval && r.strict
+	track := eval && r.strict || r.paths != nil
 	if track {
 		keys = append(keys, strVal(name))
 	}
@@ -971,6 +985,7 @@ func (r *renderer) path(eval, lenient bool) any {
 				if depth == 0 {
 					r.read(name, "", true)
 				}
+				r.readPath(keys...)
 				return v // a range's dots end the path, as in liquidjs
 			}
 			r.p++
@@ -1032,6 +1047,7 @@ func (r *renderer) path(eval, lenient bool) any {
 			if depth == 0 {
 				r.read(name, "", true)
 			}
+			r.readPath(keys...)
 			if r.undef.set && r.undef.pos == r.base+start {
 				r.undef.path = r.src[start:r.p] // name the whole path, not just the undefined prefix
 			}
@@ -1195,6 +1211,22 @@ func (r *renderer) record(name, key string, whole bool) {
 	case !slices.Contains(keys, key):
 		r.reads[name] = append(keys, key)
 	}
+}
+
+// readPath records, for Engine.ReadPaths, a path that starts at the variable keys[0], up
+// to the first key that isn't a literal string, or is size.
+func (r *renderer) readPath(keys ...val) {
+	if r.paths == nil || keys[0].s == "forloop" {
+		return
+	}
+	var path []string
+	for i, k := range keys {
+		if k.lit != litStr || i > 0 && k.s == "size" {
+			break
+		}
+		path = append(path, k.s)
+	}
+	r.paths = append(r.paths, path)
 }
 
 func (r *renderer) root(name string, at int) any {
