@@ -105,6 +105,29 @@ func TestReadPaths(t *testing.T) {
 	}
 }
 
+// A registered *_exp filter can return ErrBuiltin, and then the built-in evaluates its expression.
+func TestReadPathsRegisteredExp(t *testing.T) {
+	builtin := func(Filter) (any, error) { return nil, ErrBuiltin }
+	e := Engine{Filters: map[string]FilterFunc{"where_exp": builtin, "find_exp": builtin, "my_exp": builtin, "up": builtin}}
+	for _, c := range []struct {
+		tpl  string
+		want [][]string
+		all  bool
+	}{
+		{`{{ e.items | where_exp: "i", "i.id == customer.a.id" }}`, [][]string{{"customer", "a", "id"}, {"e", "items"}, {"i", "id"}}, false},
+		{`{{ xs | where_exp: "i", "i.ys | find_exp: 'y', 'y.a == b.c.d'" }}`, [][]string{{"b", "c", "d"}, {"i", "ys"}, {"xs"}, {"y", "a"}}, false},
+		{`{{ xs | where_exp: "i", e.x }}`, [][]string{{"e", "x"}, {"xs"}}, true},
+		{`{{ xs | where_exp: "i", "i.id | nope" }}`, [][]string{{"i", "id"}, {"xs"}}, true},
+		{`{{ xs | where_exp: "i", "i | find_exp: 'y', z" }}`, [][]string{{"i"}, {"xs"}, {"z"}}, true},
+		{`{{ xs | my_exp: "i", "i.a == b.c" | up }}`, [][]string{{"xs"}}, false},
+	} {
+		got, all, err := e.ReadPaths(c.tpl)
+		if err != nil || all != c.all || !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %q, %v, %v; want %q, %v", c.tpl, got, all, err, c.want, c.all)
+		}
+	}
+}
+
 func TestReadPathsRubyLax(t *testing.T) {
 	e := Engine{Dialect: &Dialect{RubyLax: true, StrictAssign: true}}
 	for _, c := range []struct {
@@ -159,6 +182,9 @@ func TestReadsSound(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: ReadPaths: %v", c.name, err)
 		}
+		if slices.ContainsFunc(paths, func(p []string) bool { return p[0] == "forloop" }) {
+			keys["forloop"] = nil // a counter, which Reads omits
+		}
 		if got := firstKeys(paths); !reflect.DeepEqual(got, sortKeys(keys)) {
 			t.Errorf("%s: %q\nReads     %v\nReadPaths %q", c.name, c.tpl, keys, paths)
 		}
@@ -176,7 +202,7 @@ func TestReadsSound(t *testing.T) {
 			for _, v := range []struct {
 				reads        any
 				full, pruned map[string]any
-			}{{keys, c.data, data}, {paths, padded, deep}} {
+			}{{keys, c.data, data}, {paths, c.data, prunePaths(c.data, paths)}, {paths, padded, deep}} {
 				want, werr := corpusEngine.Render(c.tpl, v.full, strict)
 				got, gerr := corpusEngine.Render(c.tpl, v.pruned, strict)
 				if got != want || fmt.Sprint(gerr) != fmt.Sprint(werr) {

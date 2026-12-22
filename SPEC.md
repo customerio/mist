@@ -233,7 +233,8 @@ liquidjs's `renderLimit` (a time budget) has no counterpart. mist renders far fa
 - A path and a longer one under it are both listed when the template reads both.
 - A key can also index an array (`first`, `last`, `"0"`), as it can in `Reads`.
 - A counter named `forloop` (`{% increment forloop %}`) is listed, though `Reads` omits it.
-- Over-reporting, `all` and errors are as in `Reads`.
+- A registered `*_exp` filter's expression is read as the built-in's is, since `ErrBuiltin` has the built-in evaluate it, though `Reads` skips it. `all` is also true when mist can't parse that expression.
+- Otherwise, over-reporting, `all` and errors are as in `Reads`.
 
 Following values that are themselves rendered as templates (snippets rendered by a chain) is the caller's job: call `Reads` on each loaded body until no new names appear.
 
