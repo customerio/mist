@@ -119,12 +119,58 @@ func TestReadPathsRegisteredExp(t *testing.T) {
 		{`{{ xs | where_exp: "i", e.x }}`, [][]string{{"e", "x"}, {"xs"}}, true},
 		{`{{ xs | where_exp: "i", "i.id | nope" }}`, [][]string{{"i", "id"}, {"xs"}}, true},
 		{`{{ xs | where_exp: "i", "i | find_exp: 'y', z" }}`, [][]string{{"i"}, {"xs"}, {"z"}}, true},
+		{`{% for x in xs %}{{ ys | where_exp: "i", "forloop.index == a.b.c" }}{% endfor %}`, [][]string{{"a", "b", "c"}, {"xs"}, {"ys"}}, false},
 		{`{{ xs | my_exp: "i", "i.a == b.c" | up }}`, [][]string{{"xs"}}, false},
 	} {
 		got, all, err := e.ReadPaths(c.tpl)
 		if err != nil || all != c.all || !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: got %q, %v, %v; want %q, %v", c.tpl, got, all, err, c.want, c.all)
 		}
+	}
+}
+
+// readExp parses in a shallow copy of the renderer, which must change only what's recorded.
+func TestReadExpKeepsState(t *testing.T) {
+	state := func() *renderer {
+		r := &renderer{
+			tpl: "{{ xs | f }}", src: " xs | f ", base: 2, p: 4, check: true, paths: [][]string{{"xs"}},
+			out:    append(make([]byte, 0, 64), "out"...),
+			binds:  append(make([]binding, 0, 4), binding{"b", 1}),
+			undef:  newPendingUndef(3, "u.v", []val{strVal("u"), strVal("v")}),
+			shared: shared{assigns: map[string]any{"a": 1}, env: map[string]any{"n": 2}, cycles: map[string]int{"c": 1}, spent: 3, iters: 4},
+			exps:   1, lenientUndef: true, afterUndef: true,
+		}
+		for range inlineDepth + 1 { // the last frame is in deep, which a copy shares
+			r.push(frame{kind: kFor, name: "x", coll: []any{1, 2}, active: true})
+		}
+		return r
+	}
+	for _, c := range []struct {
+		exp   string
+		paths [][]string
+		all   bool
+	}{
+		{`forloop.index == a.b | default: u.v | where_exp: "j", "j.k == b.c"`, [][]string{{"xs"}, {"a", "b"}, {"u", "v"}, {"j", "k"}, {"b", "c"}}, false},
+		{`a.b | where_exp: "j", "j.k | nope"`, [][]string{{"xs"}, {"a", "b"}, {"j", "k"}}, true},
+	} {
+		got, want := state(), state()
+		got.readExp("where_exp", []val{strVal("i"), strVal(c.exp)})
+		want.paths, want.readsAll = c.paths, c.all
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v\nwant %+v", c.exp, got, want)
+		}
+		if g, w := got.out[:cap(got.out)], want.out[:cap(want.out)]; !slices.Equal(g, w) {
+			t.Errorf("%s: wrote %q past the output", c.exp, g)
+		}
+	}
+}
+
+// With NoBuiltinFilters, ErrBuiltin bails, so only the filter's input and arguments are read.
+func TestReadPathsNoBuiltinExp(t *testing.T) {
+	e := Engine{Dialect: &Dialect{NoBuiltinFilters: true}, Filters: map[string]FilterFunc{"where_exp": func(f Filter) (any, error) { return f.Input, nil }}}
+	got, all, err := e.ReadPaths(`{{ xs | where_exp: "i", customer.a.predicate }}`)
+	if want := [][]string{{"customer", "a", "predicate"}, {"xs"}}; err != nil || all || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, %v, %v; want %q", got, all, err, want)
 	}
 }
 
