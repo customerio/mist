@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 	"unsafe"
 )
@@ -273,6 +274,21 @@ func (e Engine) Reads(tpl string) (keys map[string][]string, all bool, err error
 	defer r.recoverBail(&err)
 	r.run()
 	return r.reads, r.readsAll, nil
+}
+
+// ReadPaths is Reads at every depth: paths lists, sorted and without duplicates, each path
+// tpl reads, as the variable name and then its literal string keys, so
+// {{ event.order.total }} is ["event", "order", "total"]. The template can read the whole
+// value at a path, which stops before a computed or number index and size: event.items[i]
+// and event.items.size are both ["event", "items"]. A path and a longer one under it are
+// both listed when tpl reads both. Names are over-reported, and err is Check's. all is as in
+// Reads, and also true for a registered *_exp filter whose expression mist can't parse.
+func (e Engine) ReadPaths(tpl string) (paths [][]string, all bool, err error) {
+	r := renderer{config: e.config(nil, false), tpl: tpl, check: true, paths: [][]string{}}
+	defer r.recoverBail(&err)
+	r.run()
+	slices.SortFunc(r.paths, slices.Compare)
+	return slices.CompactFunc(r.paths, slices.Equal), r.readsAll, nil
 }
 
 func (e Engine) config(vars map[string]any, strict bool) config {

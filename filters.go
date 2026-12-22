@@ -118,6 +118,7 @@ func (r *renderer) filters(v val, eval bool) val {
 		}
 		if registered {
 			if !eval {
+				r.readExp(name, args)
 				continue
 			}
 			out, builtin := r.callFilter(fn, name, v, args, at)
@@ -135,6 +136,22 @@ func (r *renderer) filters(v val, eval bool) val {
 			v = r.builtinFilter(name, v, args, eval, at)
 		}
 	}
+}
+
+// readExp records, for Engine.ReadPaths, what a registered *_exp filter's expression reads,
+// since ErrBuiltin has the built-in evaluate it. One mist can't parse can read anything.
+func (r *renderer) readExp(name string, args []val) {
+	if r.paths == nil || !strings.HasSuffix(name, "_exp") || !liquidjsFilters[name] || r.dialect != nil && r.dialect.NoBuiltinFilters {
+		return
+	}
+	var err error
+	c := *r // a copy, so a bail leaves r where it was
+	func() {
+		defer c.recoverBail(&err)
+		c.builtinFilter(name, val{}, args, false, 0)
+	}()
+	r.paths = c.paths
+	r.readsAll = c.readsAll || err != nil
 }
 
 // spend charges a filter at least what liquidjs's memoryLimit does, before it runs.
