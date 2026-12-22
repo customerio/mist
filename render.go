@@ -595,7 +595,9 @@ func (r *renderer) tag(b, e, next int, lt, rt bool) (int, bool) {
 			bail(b, "counter-syntax", "expected: %s <ident>", name)
 		}
 		r.read(v, "", true)
-		r.readPath(strVal(v))
+		if r.paths != nil {
+			r.paths = append(r.paths, []string{v}) // even forloop, which a counter reads from the data
+		}
 		if live {
 			r.counter(v, name == "increment")
 		}

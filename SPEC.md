@@ -232,6 +232,7 @@ liquidjs's `renderLimit` (a time budget) has no counterpart. mist renders far fa
 - The template can read the whole value at a path. A path stops before a computed or number index and before `size`, so `event.items[i].price`, `event.items[0]` and `event.items.size` are all `["event", "items"]`.
 - A path and a longer one under it are both listed when the template reads both.
 - A key can also index an array (`first`, `last`, `"0"`), as it can in `Reads`.
+- A counter named `forloop` (`{% increment forloop %}`) is listed, though `Reads` omits it.
 - Over-reporting, `all` and errors are as in `Reads`.
 
 Following values that are themselves rendered as templates (snippets rendered by a chain) is the caller's job: call `Reads` on each loaded body until no new names appear.

@@ -90,6 +90,7 @@ func TestReadPaths(t *testing.T) {
 		{`{{ event }}{{ event.order }}{{ event.order.total }}`, [][]string{{"event"}, {"event", "order"}, {"event", "order", "total"}}, false},
 		{`{{ event.items | where_exp: "i", "i.a.id == customer.a.pick" }}`, [][]string{{"customer", "a", "pick"}, {"event", "items"}, {"i", "a", "id"}}, false},
 		{`{% increment n %}`, [][]string{{"n"}}, false},
+		{`{% increment forloop %}{% for i in xs %}{{ forloop.index }}{% endfor %}`, [][]string{{"forloop"}, {"xs"}}, false},
 		{`{% t %}{{ event.a.b }}`, [][]string{{"event", "a", "b"}}, true},
 		{`plain`, [][]string{}, false},
 	} {
