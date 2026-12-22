@@ -106,6 +106,7 @@ func (r *renderer) filters(v val, eval bool) val {
 		}
 
 		if eval {
+			r.raiseUndef() // liquidjs throws evaluating the input or an argument, before the filter runs
 			r.spend(name, v, args, at)
 		}
 		fn, registered := r.filterFns[name]
