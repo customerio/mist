@@ -426,6 +426,9 @@ func (g *gen) loose() string {
 // assigned is an assign's value, sometimes with operators.
 func (g *gen) assigned() string {
 	if g.odd(20) {
+		return g.pick([]string{"blank", "empty"})
+	}
+	if g.odd(20) {
 		return g.braced()
 	}
 	if g.r.IntN(10) == 0 {
