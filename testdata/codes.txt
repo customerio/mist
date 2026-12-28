@@ -1,5 +1,6 @@
 array-filter-object
 array-length-property
+assign-keyword
 assign-syntax
 bad-json-number
 break-outside-for

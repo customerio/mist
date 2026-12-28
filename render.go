@@ -543,8 +543,8 @@ func (r *renderer) tag(b, e, next int, lt, rt bool) (int, bool) {
 		r.p++
 		val, lone, _ := r.value(live, r.dialect == nil || !r.dialect.StrictAssign, false)
 		r.strictLoose(lone, b)
-		if k := val.keyword(); k != "" {
-			bail(b, "keyword-outside-equality", "%s is only supported in conditions and output", k)
+		if k := val.keyword(); live && k != "" {
+			bail(b, "assign-keyword", "assigning %s is not supported", k)
 		}
 		val = r.filters(val, live)
 		r.end()

@@ -335,7 +335,7 @@ func runtimeBail(err error) bool {
 }
 
 var runtimeCodes = map[string]bool{
-	"array-filter-object": true, "array-length-property": true, "bad-json-number": true,
+	"array-filter-object": true, "array-length-property": true, "assign-keyword": true, "bad-json-number": true,
 	"builtin-variable-name": true, "case-mapping": true, "contains-object": true, "date-input-type": true,
 	"date-locale-format": true, "date-string-format": true, "date-timezone-argument": true,
 	"date-timezone-name": true, "date-timezone-sub-minute": true, "date-timezone-unknown": true,
